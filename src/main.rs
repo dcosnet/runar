@@ -15,19 +15,34 @@
 //! Bookmarks), and a file grid. All directory I/O happens on background
 //! tokio tasks via iced subscriptions; the UI thread never blocks.
 //!
-//! Key bindings (Phase 2 keyboard-first navigation):
-//!   * Arrow Up / Down  — move selection (skips hidden rows when hidden)
-//!   * J / K            — same (vim-style)
+//! Key bindings (see also Help → Keyboard Shortcuts in-app):
+//!   * Arrow Up / Down  — move selection (Shift extends the selection)
+//!   * J / K            — same (vim-style; Shift extends)
 //!   * H / L            — go up / enter selection
 //!   * Enter            — activate selection (open / launch / navigate)
-//!   * Backspace        — go up one directory
-//!   * Alt+Up           — go up one directory (Go menu binding)
-//!   * /  or  Ctrl+L   — toggle pathbar edit mode
-//!   * Ctrl+H           — toggle hidden files
+//!   * Backspace / Alt+Up — go up one directory
+//!   * Alt+Left / Alt+Right — go back / forward
+//!   * Alt+Home         — go to home directory
+//!   * /  or  Ctrl+L    — toggle pathbar edit mode
+//!   * Ctrl+X / C / V   — cut / copy / paste
+//!   * Ctrl+A / Ctrl+I  — select all / invert selection
+//!   * Ctrl+S           — select by pattern
+//!   * F2               — rename selection
+//!   * Delete / Shift+Delete — move to trash / delete permanently
+//!   * Alt+Enter        — properties
+//!   * Ctrl+Z / Ctrl+Shift+Z — undo / redo
+//!   * Ctrl+Shift+N / Ctrl+Alt+N — new folder / new file
+//!   * Ctrl+Shift+T     — open terminal here
+//!   * Ctrl+H           — show/hide hidden files
 //!   * Ctrl+R           — reload current directory
 //!   * Ctrl+D           — bookmark current directory
-//!   * Escape           — exit pathbar edit mode (only when editing)
+//!   * Ctrl+1 / Ctrl+2  — icon view / detailed list
+//!   * Ctrl+= / - / 0   — zoom in / out / reset
+//!   * F9               — show/hide sidebar
+//!   * Ctrl+N / Ctrl+W  — new window / close window
+//!   * F1               — keyboard shortcuts
 //!   * Shift+Enter      — on an AppDir, enter it as a directory
+//!   * Escape           — close dialog / menu / location edit
 //!
 //! Usage: runar [directory]   (defaults to current directory)
 
@@ -45,10 +60,10 @@ mod icons;
 mod launch;
 mod mime;
 mod mounts;
+mod ops;
 mod ui;
 mod vfs;
 
-use iced::keyboard::on_key_press;
 use iced::{application, Subscription};
 use std::path::PathBuf;
 use ui::{App, Message};
@@ -74,30 +89,25 @@ fn main() -> iced::Result {
     )
     .theme(|_| iced::Theme::Dark)
     .subscription(subscription)
-    .run_with(move || (App::new(initial_dir), iced::Task::none()))
+    .run_with(move || {
+        (
+            App::new(initial_dir),
+            iced::Task::batch([
+                // First trash count for the sidebar badge.
+                ui::trash_count_task(),
+                // The icon view lays its columns out from the window
+                // width; waiting for a resize event would leave it
+                // guessing until the window is first resized.
+                iced::window::get_latest()
+                    .and_then(iced::window::get_size)
+                    .map(Message::WindowResized),
+            ]),
+        )
+    })
 }
 
-/// Per-app subscription aggregator: combine the VFS/watch/mount
-/// subscriptions from `ui::subscription` with a global key-press
-/// subscription for keyboard navigation.
+/// Per-app subscription: the VFS/watch/mount/keyboard subscriptions
+/// from `ui::subscription` are already batched there.
 fn subscription(app: &App) -> Subscription<Message> {
-    // Keyboard handling: iced's `on_key_press` requires a bare `fn` (not a
-    // closure), so app state cannot be captured here. Instead, emit a
-    // `KeyPressed(key, modifiers)` Message for every key press and let
-    // `ui::update` perform the stateful interpretation. This keeps the
-    // keyboard handler in `update()` where `&mut App` is available, so
-    // Escape closes only the topmost open layer (About → context menu →
-    // menubar → pathbar edit) rather than toggling state blindly.
-    let key_sub = on_key_press(key_press_bridge);
-    Subscription::batch([ui::subscription(app), key_sub])
-}
-
-/// Stateless bridge: wrap the raw (Key, Modifiers) pair into a Message
-/// and let `update()` interpret it. Returns `None` for key events we
-/// never care about (so they propagate to widgets like text_input).
-fn key_press_bridge(
-    key: iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
-) -> Option<Message> {
-    Some(Message::KeyPressed(key, modifiers))
+    ui::subscription(app)
 }

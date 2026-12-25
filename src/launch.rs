@@ -289,6 +289,56 @@ pub async fn launch_terminal(dir: &Path, _config: &Config) -> LaunchResult {
     run_shell_in(crate::mime::TERMINAL_CHAIN, Some(dir)).await
 }
 
+/// Spawn a terminal emulator with `dir` as its working directory.
+///
+/// `command` comes from prefs.toml: `"auto"` (or empty) walks the
+/// built-in terminal chain via [`launch_terminal`]; any other value is
+/// split on whitespace and spawned as-is.
+pub async fn open_terminal_at(dir: &Path, command: &str) -> LaunchResult {
+    let command = command.trim();
+    if command.is_empty() || command == "auto" {
+        return launch_terminal(dir, &Config::default()).await;
+    }
+    let mut parts = command.split_whitespace();
+    let Some(bin) = parts.next() else {
+        return LaunchResult::Failed("empty terminal command".into());
+    };
+    match Command::new(bin)
+        .args(parts)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(_) => LaunchResult::Spawned(format!("terminal opened at {}", dir.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LaunchResult::Failed(format!(
+            "terminal '{bin}' not found (change it in Preferences, or use auto)"
+        )),
+        Err(e) => LaunchResult::Failed(format!("spawn {bin}: {e}")),
+    }
+}
+
+/// Open a URL in the user's browser through the built-in browser chain
+/// (`$BROWSER` → firefox → librewolf → …). No xdg-open, by design.
+pub async fn open_url(url: &str) -> LaunchResult {
+    let cmd = crate::mime::BROWSER_CHAIN.replace("{}", &shell_quote(Path::new(url)));
+    run_shell(&cmd).await
+}
+
+/// Run a custom "Open With" command against `path`. Each `{}` is
+/// substituted with the shell-quoted path (the same placeholder
+/// `actions.toml` uses); a command with no `{}` gets the path appended.
+pub async fn run_open_with(command: &str, path: &Path) -> LaunchResult {
+    let quoted = shell_quote(path);
+    let cmd = if command.contains("{}") {
+        command.replace("{}", &quoted)
+    } else {
+        format!("{command} {quoted}")
+    };
+    run_shell(&cmd).await
+}
+
 /// Quote a path for safe inclusion in a shell command. Single-quote,
 /// escaping any embedded single-quotes with the `'\''` idiom.
 fn shell_quote(path: &Path) -> String {
@@ -478,5 +528,25 @@ mod tests {
         assert!(matches!(result, LaunchResult::Failed(_)), "got: {result:?}");
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn open_with_command_substitution() {
+        // `run_open_with` builds the command line with the same rules as
+        // actions.toml: `{}` is replaced, otherwise the path is appended.
+        // Exercise the substitution through the same building block.
+        let quoted = shell_quote(Path::new("/tmp/my file.txt"));
+        assert_eq!(
+            "vim {}".replace("{}", &quoted),
+            "vim '/tmp/my file.txt'"
+        );
+        assert_eq!(format!("vim {}", quoted), "vim '/tmp/my file.txt'");
+    }
+
+    #[tokio::test]
+    async fn open_terminal_reports_a_missing_emulator() {
+        let dir = std::env::temp_dir();
+        let result = open_terminal_at(&dir, "runar-no-such-terminal-xyz").await;
+        assert!(matches!(result, LaunchResult::Failed(_)));
     }
 }

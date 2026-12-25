@@ -32,8 +32,12 @@ pub enum Icon {
     Network,
     Bookmark,
     Up,
+    Left,
+    Right,
     Edit,
     Reload,
+    Trash,
+    Terminal,
 }
 
 impl Icon {
@@ -54,8 +58,12 @@ impl Icon {
             Icon::Network => NETWORK_SVG,
             Icon::Bookmark => BOOKMARK_SVG,
             Icon::Up => UP_SVG,
+            Icon::Left => LEFT_SVG,
+            Icon::Right => RIGHT_SVG,
             Icon::Edit => EDIT_SVG,
             Icon::Reload => RELOAD_SVG,
+            Icon::Trash => TRASH_SVG,
+            Icon::Terminal => TERMINAL_SVG,
         }
     }
 
@@ -75,8 +83,12 @@ impl Icon {
             Icon::Network => &NETWORK_HANDLE,
             Icon::Bookmark => &BOOKMARK_HANDLE,
             Icon::Up => &UP_HANDLE,
+            Icon::Left => &LEFT_HANDLE,
+            Icon::Right => &RIGHT_HANDLE,
             Icon::Edit => &EDIT_HANDLE,
             Icon::Reload => &RELOAD_HANDLE,
+            Icon::Trash => &TRASH_HANDLE,
+            Icon::Terminal => &TERMINAL_HANDLE,
         }
     }
 
@@ -113,8 +125,16 @@ static UP_HANDLE: LazyLock<Handle> =
     LazyLock::new(|| Handle::from_memory(UP_SVG.as_bytes().to_vec()));
 static EDIT_HANDLE: LazyLock<Handle> =
     LazyLock::new(|| Handle::from_memory(EDIT_SVG.as_bytes().to_vec()));
+static LEFT_HANDLE: LazyLock<Handle> =
+    LazyLock::new(|| Handle::from_memory(LEFT_SVG.as_bytes().to_vec()));
+static RIGHT_HANDLE: LazyLock<Handle> =
+    LazyLock::new(|| Handle::from_memory(RIGHT_SVG.as_bytes().to_vec()));
 static RELOAD_HANDLE: LazyLock<Handle> =
     LazyLock::new(|| Handle::from_memory(RELOAD_SVG.as_bytes().to_vec()));
+static TRASH_HANDLE: LazyLock<Handle> =
+    LazyLock::new(|| Handle::from_memory(TRASH_SVG.as_bytes().to_vec()));
+static TERMINAL_HANDLE: LazyLock<Handle> =
+    LazyLock::new(|| Handle::from_memory(TERMINAL_SVG.as_bytes().to_vec()));
 
 // --- SVG definitions ---------------------------------------------------------
 // Minimal flat style, 16×16 viewBox, no external refs. Colors chosen to
@@ -165,12 +185,29 @@ const UP_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16
   <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M8 12V4M4 8l4-4 4 4"/>
 </svg>"##;
 
+const LEFT_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 8H4M8 4L4 8l4 4"/>
+</svg>"##;
+
+const RIGHT_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4 8h8M12 4l4 4-4 4"/>
+</svg>"##;
+
 const EDIT_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
   <path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M11 2l3 3-8 8H3v-3z"/>
 </svg>"##;
 
 const RELOAD_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
   <path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3"/>
+</svg>"##;
+
+const TRASH_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path fill="none" stroke="#e57373" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M2.5 4.5h11M6.5 2.5h3M4 4.5l.8 9a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9l.8-9M6.6 7v5M9.4 7v5"/>
+</svg>"##;
+
+const TERMINAL_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <rect x="1.5" y="2.5" width="13" height="11" rx="1.2" fill="#263238" stroke="#78909c" stroke-width="1"/>
+  <path fill="none" stroke="#aed581" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M4 6l2.4 2L4 10M8 10.5h4"/>
 </svg>"##;
 
 #[cfg(test)]
@@ -201,8 +238,12 @@ mod tests {
             Icon::Network.svg(),
             Icon::Bookmark.svg(),
             Icon::Up.svg(),
+            Icon::Left.svg(),
+            Icon::Right.svg(),
             Icon::Edit.svg(),
             Icon::Reload.svg(),
+            Icon::Trash.svg(),
+            Icon::Terminal.svg(),
         ];
         for i in 0..svgs.len() {
             for j in (i + 1)..svgs.len() {

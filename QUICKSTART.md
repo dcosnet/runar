@@ -34,6 +34,8 @@ This is handy for poking around system configuration trees without navigating fr
 
 When the window opens you are presented with four regions. The **top bar** shows a breadcrumb of your current location, for example `/ > etc`. Click any segment to jump up to that ancestor directory. Click the pencil icon — or press `/` — to switch the pathbar into edit mode and type a path manually. Press Enter to navigate, or Escape to return to breadcrumb mode without changing location.
 
+Above the pathbar sits the **tab bar**: click `+` or press Ctrl+T to open another folder in a second tab, and Ctrl+Tab to move between tabs. Above that is the **menubar**; picking a menu puts its entries on a single line of their own between the two.
+
 The **left sidebar** is divided into three sections. **DEVICES** lists mounts polled from `/proc/mounts`, filtered to show only real storage: pseudo-filesystems such as `proc`, `sysfs`, and `tmpfs` are excluded. Network mounts (`nfs`, `cifs`, `sshfs`) are shown with a purple globe icon so you can spot them at a glance. **LOCATIONS** holds hardcoded defaults that are always present and not removable: `/mnt`, `/var/run/media`, `/opt`, `/usr/src`, your `$HOME`, and `$HOME/Downloads`. **BOOKMARKS** starts empty; you populate it by editing `~/.config/runar/bookmarks.toml`, which is covered later in this guide.
 
 The **main grid** is the file list with columns for icon, name, size, modified date, and type. Hidden files (dotfiles) appear in muted gray so they stay visible without dominating the view. AppDirs — directories that contain an `AppRun` file or an executable with the same name as the directory — get a teal icon with a play arrow, marking them as launchable applications.
@@ -46,13 +48,40 @@ runar is keyboard-first. The full binding table:
 
 | Key | Action |
 |-----|--------|
-| Arrow Up / `K` | move selection up |
-| Arrow Down / `J` | move selection down |
-| `H` / Backspace | go up one directory |
-| `L` / Enter | activate selection (open / launch / navigate) |
-| Shift+Enter | on an AppDir, enter it as a directory |
+| Arrow Up / Down, `K` / `J` | move the selection (with Shift: extend it) |
+| `H`, Backspace, Alt+Up | go up one directory |
+| `L`, Enter | activate the selection (open / launch / navigate) |
+| Shift+Enter | on an AppDir, enter it as a directory (overrides launch) |
+| Alt+Left / Alt+Right | go back / forward |
+| Alt+Home | go to the home directory |
 | `/` or Ctrl+L | toggle pathbar edit mode |
-| Escape | exit pathbar edit mode |
+| Escape | close the open dialog, menu, or pathbar editor |
+| Ctrl+X / Ctrl+C / Ctrl+V | cut / copy / paste |
+| Ctrl+A, Ctrl+I | select all, invert selection |
+| Ctrl+S | select by pattern (`*.txt`, `photo??`) |
+| Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) | undo / redo |
+| F2 | rename |
+| Delete / Shift+Delete | move to trash / delete permanently |
+| Alt+Enter | properties |
+| Ctrl+Shift+N / Ctrl+Alt+N | new folder / new file |
+| Ctrl+Shift+T | open a terminal in the current folder |
+| Ctrl+D | bookmark the current folder |
+| Ctrl+R | reload |
+| Ctrl+H | show or hide hidden files |
+| Ctrl+1 / Ctrl+2 | icon view / detailed list |
+| Ctrl+= , Ctrl+- , Ctrl+0 | zoom in / out / reset |
+| F9 | show or hide the sidebar |
+| F1 | keyboard shortcuts |
+| Ctrl+N | new window |
+| Ctrl+Shift+W, Ctrl+Q | close window / quit |
+| Ctrl+T | new tab |
+| Ctrl+W | close tab (the window, when it is the last tab) |
+| Ctrl+Tab / Ctrl+Shift+Tab | next tab / previous tab |
+| F10 | open the File menu from the keyboard |
+| Shift+F10 | open the right-click menu for the selection |
+| Left / Right, Home / End | move along the open menu line |
+| Up / Down (menu open) | previous / next menubar menu |
+| Enter (menu open) | pick the highlighted menu entry |
 
 Try it now. Open `/usr/bin`, hold `J` to scroll down the long listing, press `L` to launch a binary such as `htop` or `less`, then press `H` to climb back up to `/usr`. The vim-style `H`/`J`/`K`/`L` bindings make one-handed navigation natural once you are used to them, and the arrow keys remain available for anyone who prefers them.
 
@@ -128,7 +157,7 @@ If every command in the chain fails the `$PATH` check, runar falls through to th
 
 ## 7. Top Menubar and Right-Click Context Menu
 
-runar ships with a traditional top menubar — **File / Edit / View / Go / Bookmarks / Help** — inspired by Thunar and PCManFM. Click any menu button to open its entries as a horizontal strip of buttons directly below the bar (the same interaction as the Scitano editor); long menus scroll sideways with a hidden scrollbar. Click again or press Escape to close. Menu entries that aren't wired yet (Rename, Delete, Cut, Copy, Paste, Properties) are listed but emit a "not implemented yet" status-bar message so you can see the click registered. The wired entries include:
+runar ships with a traditional top menubar — **File / Edit / View / Go / Bookmarks / Help** — inspired by Thunar and PCManFM. Every entry is wired, and there are no drop-downs: a menu's entries appear on one horizontal line right under the menubar (the "ticker" menu), scrolling sideways if they don't all fit. Click another menu to switch, click elsewhere or press Escape to close. Entries that cannot apply (Paste with an empty clipboard, Rename with nothing selected) are grayed out. From the keyboard, F10 opens the File menu, Left/Right move along the line, Up/Down change menus, and Enter picks an entry. The entries you will reach for most:
 
 - **File → Open** (Enter) — activates the selected entry
 - **File → Reload** (Ctrl+R) — rescan the current directory
@@ -138,15 +167,23 @@ runar ships with a traditional top menubar — **File / Edit / View / Go / Bookm
 - **Bookmarks → Add Current Directory** (Ctrl+D) — pin the current dir
 - **Bookmarks → (entry)** — jump to any user bookmark
 - **Help → About runar** — show the About dialog (click anywhere or press Escape to close)
+- **File → New Folder / New File / New from Template…** (Ctrl+Shift+N / Ctrl+Alt+N) — create in the current folder; template files live in `~/.config/runar/templates/`
+- **File → Move to Trash / Delete Permanently** (Delete / Shift+Delete) — the trash is the folder `~/.config/runar/trash/`, reachable from the sidebar and Go → Open Trash, where the menu offers Restore and Empty Trash
+- **File → Properties** (Alt+Enter) — size, timestamps, and a permissions editor
+- **Edit → Undo / Redo** (Ctrl+Z / Ctrl+Shift+Z) — undo and redo copies, moves, renames, creations, and trashes
+- **Edit → Preferences…** — view, confirmation, and terminal settings, saved to `prefs.toml`
+- **View → Icons / Detailed List, sort order, zoom, sidebar** (Ctrl+1 / Ctrl+2, Ctrl+= / Ctrl+- / Ctrl+0, F9)
+- **File → New Tab / Close Tab** (Ctrl+T / Ctrl+W) — each tab keeps its own folder, history, and selection; right-click a tab for Close Other Tabs and Duplicate Tab, middle-click one to close it
 
 **Right-click any row** in the file grid to open a context menu with type-aware entries:
 
-- **Directories**: Open, Open in Terminal, Cut, Copy, Paste, Rename, Delete, Properties
-- **AppDirs**: Launch, Enter Directory (the Shift+Enter equivalent), Cut, Copy, Rename, Delete, Properties
-- **Files**: Open (with detected MIME type shown), Open With…, Copy Path, Open in Terminal, Cut, Copy, Rename, Delete, Properties
-- **Symlinks**: Follow Link, Edit Target…, Copy Path, Cut, Copy, Rename, Delete, Properties
+- **Directories**: Open, Open in New Tab, Open in Terminal, Paste, Cut, Copy, Paste Into Folder, Copy Path, Rename, Move to Trash, Delete Permanently, Properties
+- **AppDirs**: Launch, Enter Directory (the Shift+Enter equivalent), then the same cut / copy / rename / delete / Properties entries
+- **Files**: Open (with detected MIME type shown), Open With… (type a command, optionally remembered for this file type), Paste, Cut, Copy, Copy Path, Rename, Move to Trash, Delete Permanently, Properties
+- **Symlinks**: Follow Link, then the same cut / copy / Copy Path / rename / delete / Properties entries
+- **Empty space**: New Folder / New File / New from Template…, Paste, Select All, Invert Selection, Open Terminal Here, the sort and hidden-file toggles, Properties
 
-The context menu selects the row underneath the cursor when you right-click, so subsequent keyboard actions (Enter, Delete, etc.) apply to it. Press Escape to close the menu without acting.
+The context menu selects the row underneath the cursor when you right-click, so subsequent keyboard actions (Enter, Delete, etc.) apply to it. A right-click menu is not a pop-up: it appears on the same line under the menubar, led by the name of what you right-clicked. Press **Shift+F10** to open it from the keyboard. Inside the trash it offers Restore and shows where each item came from. Press Escape to close the menu without acting.
 
 ## 8. Drag Folders to the Bookmarks Sidebar
 

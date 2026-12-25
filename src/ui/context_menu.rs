@@ -1,149 +1,347 @@
-//! Right-click context menu for grid rows.
+//! Right-click menus — for a file row, for empty space, and for a tab.
 //!
-//! iced 0.13 doesn't ship a native context-menu widget. Following the
-//! same pattern as the menubar (and Scitano, which treats its editor
-//! context menu as the same overlay mechanism), the row's menu renders
-//! as a HORIZONTAL STRIP directly below the menubar: a row of flat item
-//! buttons, separators as fixed-width gaps, hidden horizontal scrollbar
-//! for overflow. See `menubar::strip_from_items` for the renderer —
-//! this module only builds the item list, type-aware per entry kind:
+//! Like the menubar's menus these are not pop-ups. The entries go on the
+//! ticker line beneath the menubar (`ui::menu`), led by the name of what
+//! was right-clicked — the same way Scitano shows its editor context menu.
+//! This module decides the entries; `App.context_menu` says which target
+//! they are for.
 //!
-//!   * **Directories**: Open, Open in Terminal, Rename, Cut, Copy, Paste,
-//!     Delete, Properties
-//!   * **AppDirs**: Launch (or Enter Directory with Shift), Open in
-//!     Terminal, Rename, Cut, Copy, Delete, Properties
-//!   * **Files**: Open (with detected handler), Open With…, Copy Path,
-//!     Open in Terminal, Rename, Cut, Copy, Delete, Properties
-//!   * **Symlinks**: Follow, Edit Target, Rename, Cut, Copy, Delete,
-//!     Properties
+//! ## Entry sets
 //!
-//! Entries that aren't wired yet (Rename, Delete, Cut, Copy, Paste)
-//! emit `NotImplemented` so the status bar shows feedback.
+//! Mirrors Thunar / PCManFM right-click menus, type-aware:
+//!
+//!   * **Folders**: Open, Open in New Tab, Open in Terminal, the
+//!     clipboard entries, Copy Path, Rename, the delete entries, Properties
+//!   * **AppDirs**: Launch, Enter Directory, then the same as folders
+//!   * **Files**: Open, Open With…, then the same minus the folder-only ones
+//!   * **Symlinks**: Follow Link, then the same
+//!   * **Inside the trash**: Restore (with the item's original location),
+//!     Copy Path, Delete Permanently
+//!   * **Empty space**: New Folder / New File / From Template, Paste, the
+//!     selection entries, Open Terminal Here, the sort and hidden-file
+//!     toggles, Properties
+//!   * **A tab**: Close Tab, Close Other Tabs, Duplicate Tab
 
-use super::menubar::{strip_from_items as strip_from, MenuItem};
-use super::Message;
-use iced::Element;
-
+use super::menu::MenuEntry;
+use super::{ContextMenu, Message};
+use crate::config::prefs::SortBy;
 use crate::vfs::{EntryKind, FileEntry};
 use std::path::PathBuf;
 
-/// Build the context menu strip. Returns `None` if no row has been
-/// right-clicked (i.e. `app.context_menu_target()` is `None`) or the
-/// target row no longer exists (entries changed since the right-click).
-pub fn view(app: &super::App) -> Option<Element<'static, Message>> {
-    let idx = app.context_menu_target()?;
-    let entry = app.entries().get(idx)?;
-
-    Some(strip_from(items_for(app, entry, idx)))
-}
-
-fn items_for(app: &super::App, entry: &FileEntry, idx: usize) -> Vec<MenuItem> {
-    match &entry.kind {
-        EntryKind::Directory => directory_items(entry.path.clone(), idx),
-        EntryKind::AppDir { .. } => appdir_items(entry.path.clone(), idx),
-        EntryKind::File => file_items(entry, idx, app.current_dir().to_path_buf()),
-        EntryKind::Symlink { .. } => symlink_items(idx),
+/// The entries of the open right-click menu; `None` when none is open.
+pub fn open_items(app: &super::App) -> Option<Vec<MenuEntry>> {
+    match app.context_menu()? {
+        ContextMenu::Row(idx) => {
+            let entry = app.entries().get(idx)?;
+            Some(row_items(app, entry, idx))
+        }
+        ContextMenu::Background => Some(background_items(app)),
+        ContextMenu::Tab(idx) => Some(tab_items(app, idx)),
     }
 }
 
-fn directory_items(path: PathBuf, idx: usize) -> Vec<MenuItem> {
-    vec![
-        MenuItem::entry_with_shortcut("Open", "Enter", Message::EntryActivated(idx, false)),
-        MenuItem::entry("Open in Terminal", Message::OpenInTerminal(path)),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Cut", "Ctrl+X", Message::NotImplemented("Cut")),
-        MenuItem::entry_with_shortcut("Copy", "Ctrl+C", Message::NotImplemented("Copy")),
-        MenuItem::disabled_entry("Paste"),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Rename", "F2", Message::NotImplemented("Rename")),
-        MenuItem::entry_with_shortcut("Delete", "Delete", Message::NotImplemented("Delete")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut(
-            "Properties",
-            "Alt+Enter",
-            Message::NotImplemented("Properties"),
-        ),
-    ]
+/// Short name of what the open right-click menu refers to, shown at the
+/// start of the line.
+pub fn lead(app: &super::App) -> Option<String> {
+    let name_of = |p: &std::path::Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| p.display().to_string())
+    };
+    Some(match app.context_menu()? {
+        ContextMenu::Row(idx) => app
+            .entries()
+            .get(idx)
+            .map(|e| e.name.clone())
+            .unwrap_or_default(),
+        ContextMenu::Background => name_of(app.current_dir()),
+        ContextMenu::Tab(idx) => app
+            .tabs()
+            .get(idx)
+            .map(|t| name_of(&t.dir))
+            .unwrap_or_default(),
+    })
 }
 
-fn appdir_items(path: PathBuf, idx: usize) -> Vec<MenuItem> {
-    vec![
-        MenuItem::entry_with_shortcut("Launch", "Enter", Message::EntryActivated(idx, false)),
-        MenuItem::entry_with_shortcut(
-            "Enter Directory",
-            "Shift+Enter",
-            Message::EntryActivated(idx, true),
-        ),
-        MenuItem::separator(),
-        MenuItem::entry("Open in Terminal", Message::OpenInTerminal(path)),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Cut", "Ctrl+X", Message::NotImplemented("Cut")),
-        MenuItem::entry_with_shortcut("Copy", "Ctrl+C", Message::NotImplemented("Copy")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Rename", "F2", Message::NotImplemented("Rename")),
-        MenuItem::entry_with_shortcut("Delete", "Delete", Message::NotImplemented("Delete")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut(
-            "Properties",
-            "Alt+Enter",
-            Message::NotImplemented("Properties"),
-        ),
-    ]
+fn row_items(app: &super::App, entry: &FileEntry, idx: usize) -> Vec<MenuEntry> {
+    let multi = app.selected_paths().len() > 1;
+    let in_trash = app.in_trash_view();
+    let selected_paths = app.selected_paths();
+
+    let mut items = Vec::new();
+
+    if in_trash {
+        items.push(MenuEntry::entry_with_shortcut(
+            if multi { "Restore Selected" } else { "Restore" },
+            "",
+            Message::RestoreSelection,
+        ));
+        // Where it came from, read from its restore record.
+        if let Some(orig) = crate::ops::trash_original_of(&entry.path) {
+            items.push(MenuEntry::disabled_entry(format!(
+                "was: {}",
+                truncate(&orig.display().to_string(), 40)
+            )));
+        }
+    } else {
+        match &entry.kind {
+            EntryKind::Directory => {
+                items.push(MenuEntry::entry_with_shortcut(
+                    "Open",
+                    "Enter",
+                    Message::EntryActivated(idx, false),
+                ));
+                items.push(MenuEntry::entry(
+                    "Open in New Tab",
+                    Message::OpenInNewTab(entry.path.clone()),
+                ));
+                items.push(MenuEntry::entry(
+                    "Open in Terminal",
+                    Message::OpenTerminalIn(entry.path.clone()),
+                ));
+            }
+            EntryKind::AppDir { .. } => {
+                items.push(MenuEntry::entry_with_shortcut(
+                    "Launch",
+                    "Enter",
+                    Message::EntryActivated(idx, false),
+                ));
+                items.push(MenuEntry::entry_with_shortcut(
+                    "Enter Directory",
+                    "Shift+Enter",
+                    Message::EntryActivated(idx, true),
+                ));
+            }
+            EntryKind::File => {
+                let mime_label = entry.mime_type.as_deref().unwrap_or("unknown type");
+                items.push(MenuEntry::entry_with_shortcut(
+                    format!("Open ({})", truncate(mime_label, 24)),
+                    "Enter",
+                    Message::EntryActivated(idx, false),
+                ));
+                items.push(MenuEntry::entry("Open With…", Message::OpenWithDialog));
+            }
+            EntryKind::Symlink { .. } => {
+                items.push(MenuEntry::entry_with_shortcut(
+                    "Follow Link",
+                    "Enter",
+                    Message::EntryActivated(idx, false),
+                ));
+            }
+        }
+    }
+
+    items.push(MenuEntry::separator());
+    // The clipboard entries act on the whole selection.
+    if app.clipboard().is_some() {
+        items.push(MenuEntry::entry_with_shortcut("Paste", "Ctrl+V", Message::Paste));
+    } else {
+        items.push(MenuEntry::disabled_entry_with_shortcut("Paste", "Ctrl+V"));
+    }
+    items.push(MenuEntry::entry_with_shortcut("Cut", "Ctrl+X", Message::CutSelection));
+    items.push(MenuEntry::entry_with_shortcut(
+        "Copy",
+        "Ctrl+C",
+        Message::CopySelection,
+    ));
+    if !multi && !in_trash && entry.path.is_dir() {
+        items.push(MenuEntry::entry("Paste Into Folder", Message::PasteIntoFolder));
+    }
+
+    items.push(MenuEntry::separator());
+    if multi {
+        items.push(MenuEntry::entry(
+            format!("Copy Paths ({})", selected_paths.len()),
+            Message::CopyPaths(selected_paths.clone()),
+        ));
+    } else {
+        items.push(MenuEntry::entry(
+            "Copy Path",
+            Message::CopyPaths(vec![entry.path.clone()]),
+        ));
+    }
+
+    if !in_trash {
+        if multi {
+            items.push(MenuEntry::disabled_entry_with_shortcut(
+                "Rename (single item only)",
+                "F2",
+            ));
+        } else {
+            items.push(MenuEntry::entry_with_shortcut(
+                "Rename",
+                "F2",
+                Message::RenameSelection,
+            ));
+        }
+        items.push(MenuEntry::entry_with_shortcut(
+            "Move to Trash",
+            "Delete",
+            Message::TrashSelection,
+        ));
+    }
+    items.push(MenuEntry::entry_with_shortcut(
+        "Delete Permanently",
+        "Shift+Delete",
+        Message::DeleteSelection,
+    ));
+
+    items.push(MenuEntry::separator());
+    items.push(MenuEntry::entry_with_shortcut(
+        "Properties",
+        "Alt+Enter",
+        Message::ShowProperties(selected_paths),
+    ));
+
+    items
 }
 
-fn file_items(entry: &FileEntry, idx: usize, cwd: PathBuf) -> Vec<MenuItem> {
-    let mime_label = entry
-        .mime_type
-        .as_deref()
-        .unwrap_or("unknown type");
+fn background_items(app: &super::App) -> Vec<MenuEntry> {
+    let v = &app.config().prefs.view;
+    let in_trash = app.in_trash_view();
 
-    vec![
-        MenuItem::entry_with_shortcut(
-            format!("Open ({})", mime_label),
-            "Enter",
-            Message::EntryActivated(idx, false),
-        ),
-        MenuItem::entry("Open With…", Message::NotImplemented("Open With")),
-        MenuItem::separator(),
-        MenuItem::entry("Copy Path", Message::NotImplemented("Copy Path")),
-        // Files open the terminal in the directory containing them.
-        MenuItem::entry("Open in Terminal", Message::OpenInTerminal(cwd)),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Cut", "Ctrl+X", Message::NotImplemented("Cut")),
-        MenuItem::entry_with_shortcut("Copy", "Ctrl+C", Message::NotImplemented("Copy")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Rename", "F2", Message::NotImplemented("Rename")),
-        MenuItem::entry_with_shortcut("Delete", "Delete", Message::NotImplemented("Delete")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut(
-            "Properties",
-            "Alt+Enter",
-            Message::NotImplemented("Properties"),
-        ),
-    ]
+    let mut items = Vec::new();
+
+    if in_trash {
+        let n = app.trash_count();
+        items.push(MenuEntry::entry(
+            if n == 1 {
+                "Empty Trash (1 item)".to_string()
+            } else {
+                format!("Empty Trash ({n} items)")
+            },
+            Message::EmptyTrash,
+        ));
+        items.push(MenuEntry::separator());
+    } else {
+        items.push(MenuEntry::entry_with_shortcut(
+            "New Folder",
+            "Ctrl+Shift+N",
+            Message::NewFolder,
+        ));
+        items.push(MenuEntry::entry_with_shortcut(
+            "New File",
+            "Ctrl+Alt+N",
+            Message::NewFile,
+        ));
+        items.push(MenuEntry::entry("New from Template…", Message::NewFromTemplate));
+        items.push(MenuEntry::separator());
+    }
+
+    if app.clipboard().is_some() {
+        items.push(MenuEntry::entry_with_shortcut("Paste", "Ctrl+V", Message::Paste));
+    } else {
+        items.push(MenuEntry::disabled_entry_with_shortcut("Paste", "Ctrl+V"));
+    }
+
+    items.push(MenuEntry::separator());
+    items.push(MenuEntry::entry_with_shortcut(
+        "Select All",
+        "Ctrl+A",
+        Message::SelectAll,
+    ));
+    items.push(MenuEntry::entry_with_shortcut(
+        "Invert Selection",
+        "Ctrl+I",
+        Message::InvertSelection,
+    ));
+    items.push(MenuEntry::separator());
+    items.push(MenuEntry::entry(
+        "Open Terminal Here",
+        Message::OpenTerminalHere,
+    ));
+    items.push(MenuEntry::separator());
+
+    // The sort options, as the View menu has them.
+    items.push(MenuEntry::check_entry(
+        "Sort by Name",
+        "",
+        v.sort_by == SortBy::Name,
+        Message::SetSortBy(SortBy::Name),
+    ));
+    items.push(MenuEntry::check_entry(
+        "Sort by Size",
+        "",
+        v.sort_by == SortBy::Size,
+        Message::SetSortBy(SortBy::Size),
+    ));
+    items.push(MenuEntry::check_entry(
+        "Sort by Type",
+        "",
+        v.sort_by == SortBy::Type,
+        Message::SetSortBy(SortBy::Type),
+    ));
+    items.push(MenuEntry::check_entry(
+        "Sort by Modified",
+        "",
+        v.sort_by == SortBy::Modified,
+        Message::SetSortBy(SortBy::Modified),
+    ));
+    items.push(MenuEntry::check_entry(
+        if v.ascending {
+            "Ascending"
+        } else {
+            "Descending"
+        },
+        "",
+        true,
+        Message::ToggleSortDirection,
+    ));
+    items.push(MenuEntry::check_entry(
+        "Folders Before Files",
+        "",
+        v.folders_first,
+        Message::ToggleFoldersFirst,
+    ));
+    items.push(MenuEntry::check_entry(
+        if app.show_hidden() {
+            "Hide Hidden Files"
+        } else {
+            "Show Hidden Files"
+        },
+        "Ctrl+H",
+        app.show_hidden(),
+        Message::ToggleHiddenFiles,
+    ));
+    items.push(MenuEntry::separator());
+    items.push(MenuEntry::entry_with_shortcut(
+        "Properties",
+        "Alt+Enter",
+        Message::ShowProperties(vec![PathBuf::from(app.current_dir())]),
+    ));
+
+    items
 }
 
-fn symlink_items(idx: usize) -> Vec<MenuItem> {
-    vec![
-        MenuItem::entry_with_shortcut(
-            "Follow Link",
-            "Enter",
-            Message::EntryActivated(idx, false),
-        ),
-        MenuItem::entry("Edit Target…", Message::NotImplemented("Edit Target")),
-        MenuItem::separator(),
-        MenuItem::entry("Copy Path", Message::NotImplemented("Copy Path")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Cut", "Ctrl+X", Message::NotImplemented("Cut")),
-        MenuItem::entry_with_shortcut("Copy", "Ctrl+C", Message::NotImplemented("Copy")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut("Rename", "F2", Message::NotImplemented("Rename")),
-        MenuItem::entry_with_shortcut("Delete", "Delete", Message::NotImplemented("Delete")),
-        MenuItem::separator(),
-        MenuItem::entry_with_shortcut(
-            "Properties",
-            "Alt+Enter",
-            Message::NotImplemented("Properties"),
-        ),
-    ]
+fn tab_items(app: &super::App, idx: usize) -> Vec<MenuEntry> {
+    let mut items = Vec::new();
+    if app.tab_count() > 1 {
+        items.push(MenuEntry::entry_with_shortcut(
+            "Close Tab",
+            "Ctrl+W",
+            Message::TabClosed(idx),
+        ));
+        items.push(MenuEntry::entry(
+            "Close Other Tabs",
+            Message::CloseOtherTabs(idx),
+        ));
+    } else {
+        items.push(MenuEntry::disabled_entry_with_shortcut(
+            "Close Tab",
+            "Ctrl+W",
+        ));
+        items.push(MenuEntry::disabled_entry("Close Other Tabs"));
+    }
+    items.push(MenuEntry::entry("Duplicate Tab", Message::DuplicateTab(idx)));
+    items
+}
+
+/// Shorten long strings for a one-line menu.
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let cut: String = s.chars().take(max.saturating_sub(1)).collect();
+        format!("{cut}…")
+    }
 }

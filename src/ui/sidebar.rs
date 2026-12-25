@@ -44,6 +44,29 @@ pub fn view<'a>(app: &'a super::App) -> Element<'a, Message> {
     for loc in crate::config::default_locations() {
         locations_col = locations_col.push(location_row(&loc));
     }
+    // The trash is an ordinary directory, so it sits with the other
+    // fixed locations. The item count is cached in App (a read_dir on
+    // every render would be wasteful).
+    let trash_n = app.trash_count();
+    let trash_label = if trash_n > 0 {
+        format!("Trash ({trash_n})")
+    } else {
+        "Trash".to_string()
+    };
+    locations_col = locations_col.push(
+        button(
+            iced::widget::row![
+                Icon::Trash.widget(14.0),
+                text(trash_label).size(12),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([3, 6])
+        .width(Length::Fill)
+        .style(button::secondary)
+        .on_press(Message::OpenTrash),
+    );
 
     let bookmarks_label = section_label("BOOKMARKS");
     let mut bookmarks_col = column![].spacing(2);

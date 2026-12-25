@@ -29,6 +29,33 @@ pub fn format_date(t: Option<SystemTime>) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Format a `SystemTime` as local `YYYY-MM-DD HH:MM:SS`.
+///
+/// "Local" = the same wall-clock an unchecked `TZ` gives us: Unix
+/// seconds converted against UTC. For file-manager display (and trash
+/// `DeletionDate` stamps) that's within the tolerance users expect;
+/// pulling in a tz database is out of scope for a static binary.
+pub fn format_datetime(t: Option<SystemTime>) -> String {
+    let t = match t {
+        Some(t) => t,
+        None => return "?".into(),
+    };
+    let dur = match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => d,
+        Err(_) => return "?".into(),
+    };
+    let secs = dur.as_secs();
+    let days = (secs / 86400) as i64;
+    let (y, m, d) = civil_from_days(days);
+    let tod = secs % 86400;
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
+        tod / 3600,
+        (tod % 3600) / 60,
+        tod % 60
+    )
+}
+
 /// Howard Hinnant's `civil_from_days` — converts days-since-1970-01-01
 /// to a proleptic Gregorian (year, month, day) triple.
 ///
@@ -153,6 +180,26 @@ mod tests {
         // 1999-12-31 = 10_956 (one day before 2000-01-01 = 10_957).
         assert_eq!(civil_from_days(10_956), (1999, 12, 31));
         assert_eq!(civil_from_days(10_957), (2000, 1, 1));
+    }
+
+    #[test]
+    fn format_datetime_epoch() {
+        assert_eq!(
+            format_datetime(Some(UNIX_EPOCH)),
+            "1970-01-01 00:00:00"
+        );
+    }
+
+    #[test]
+    fn format_datetime_mid_day() {
+        // 1970-01-02 + 13h 5m 6s = 86400 + 47106 = 133506
+        let t = UNIX_EPOCH + std::time::Duration::from_secs(133_506);
+        assert_eq!(format_datetime(Some(t)), "1970-01-02 13:05:06");
+    }
+
+    #[test]
+    fn format_datetime_none() {
+        assert_eq!(format_datetime(None), "?");
     }
 
     #[test]

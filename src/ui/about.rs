@@ -17,7 +17,7 @@ pub fn view(_app: &super::App) -> Element<'static, Message> {
     let content = column![
         Icon::Folder.widget(48.0),
         text("runar").size(28).color(Color::from_rgb(0.95, 0.95, 0.95)),
-        text("v0.1.0").size(12).color(Color::from_rgb(0.6, 0.6, 0.65)),
+        text(concat!("v", env!("CARGO_PKG_VERSION"))).size(12).color(Color::from_rgb(0.6, 0.6, 0.65)),
         Space::new(0, 16),
         text("A hybrid Thunar/PCManFM + ROX-Filer file manager.")
             .size(13)

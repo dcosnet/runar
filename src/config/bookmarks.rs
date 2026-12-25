@@ -89,6 +89,33 @@ impl Bookmarks {
         });
     }
 
+    /// Move the entry at `from` to index `to` (clamped). Returns false
+    /// when `from` is out of bounds or the move is a no-op.
+    pub fn move_entry(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.entries.len() {
+            return false;
+        }
+        let to = to.min(self.entries.len() - 1);
+        if from == to {
+            return false;
+        }
+        let entry = self.entries.remove(from);
+        self.entries.insert(to, entry);
+        true
+    }
+
+    /// Set (or clear, with `None`) the display label of the entry at
+    /// `index`. Returns false when out of bounds.
+    pub fn set_label(&mut self, index: usize, label: Option<String>) -> bool {
+        match self.entries.get_mut(index) {
+            Some(e) => {
+                e.label = label;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn load(dir: &Path) -> Self {
         let path = dir.join("bookmarks.toml");
         match std::fs::read_to_string(&path) {

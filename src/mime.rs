@@ -85,7 +85,7 @@ const EDITOR_CHAIN: &str =
 /// `epiphany` upstream; `gnomeweb` covers a personal wrapper by that
 /// name. Both names are checked — an absent one just falls through.
 /// No chromium; no obsolete legacy lightweights (tazweb, dillo, midori).
-const BROWSER_CHAIN: &str = app_chain!(
+pub(crate) const BROWSER_CHAIN: &str = app_chain!(
     "BROWSER",
     "browser",
     "firefox librewolf zen mullvad-browser swell ladybird gnomeweb epiphany netsurf",

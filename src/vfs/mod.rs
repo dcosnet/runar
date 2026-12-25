@@ -39,6 +39,12 @@ pub struct FileEntry {
     pub kind: EntryKind,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// Last-access time — surfaced by the Properties dialog.
+    pub accessed: Option<SystemTime>,
+    /// Raw `st_mode` permission bits (e.g. `0o755`). Used by the
+    /// Properties dialog's permission editor and the readable/writable/
+    /// executable booleans below (kept for display fast-paths).
+    pub mode: u32,
     /// Permission bits — populated during scan, used by future file-ops
     /// and permissions-dialog UI. Currently unread but kept for that
     /// upcoming feature rather than re-adding later.
@@ -179,6 +185,11 @@ pub(crate) async fn build_file_entry(path: &Path) -> std::io::Result<FileEntry> 
 
     let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
     let modified = meta.as_ref().and_then(|m| m.modified().ok());
+    let accessed = meta.as_ref().and_then(|m| m.accessed().ok());
+    let mode = meta
+        .as_ref()
+        .map(|m| m.permissions().mode())
+        .unwrap_or(0);
 
     // MIME lookup goes through the centralized resolver: /etc/mime.types
     // (when the sysadmin maintains one) layered over mime_guess's
@@ -195,6 +206,8 @@ pub(crate) async fn build_file_entry(path: &Path) -> std::io::Result<FileEntry> 
         kind,
         size,
         modified,
+        accessed,
+        mode,
         readable,
         writable,
         executable,

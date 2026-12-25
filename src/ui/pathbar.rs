@@ -12,7 +12,10 @@ use std::path::PathBuf;
 
 pub fn view<'a>(app: &'a super::App) -> Element<'a, Message> {
     let up = icon_button(Icon::Up, Message::GoUp);
+    let back = nav_button(Icon::Left, Message::GoBack, app.can_go_back());
+    let fwd = nav_button(Icon::Right, Message::GoForward, app.can_go_forward());
     let reload = icon_button(Icon::Reload, Message::Reload);
+    let term = icon_button(Icon::Terminal, Message::OpenTerminalHere);
 
     let middle: Element<Message> = if app.pathbar_editing() {
         text_input("path…", app.pathbar_input())
@@ -27,12 +30,27 @@ pub fn view<'a>(app: &'a super::App) -> Element<'a, Message> {
 
     let edit_btn = icon_button(Icon::Edit, Message::PathBarToggleEdit);
 
-    row![up, reload, middle, edit_btn]
+    row![back, fwd, up, reload, term, middle, edit_btn]
         .spacing(4)
         .padding([6, 8])
         .align_y(Alignment::Center)
         .height(Length::Shrink)
         .into()
+}
+
+/// Icon nav button (back/forward). When there's nowhere to go it loses
+/// its button chrome and can't be pressed, so it reads as inactive
+/// without hiding the glyph.
+fn nav_button(icon: Icon, msg: Message, enabled: bool) -> button::Button<'static, Message> {
+    let btn = button(icon.widget(14.0)).padding(4);
+    if enabled {
+        btn.style(button::secondary).on_press(msg)
+    } else {
+        btn.style(|_theme: &iced::Theme, _status: button::Status| button::Style {
+            text_color: Color::from_rgb(0.45, 0.45, 0.5),
+            ..Default::default()
+        })
+    }
 }
 
 /// Render the current path as a series of clickable segments separated

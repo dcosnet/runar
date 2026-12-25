@@ -23,10 +23,12 @@
 pub mod bookmarks;
 pub mod actions;
 pub mod defaults;
+pub mod prefs;
 
 pub use actions::Action;
 pub use bookmarks::Bookmarks;
-pub use defaults::{defaults as default_locations, DefaultLocation};
+pub use defaults::{defaults as default_locations, home_dir, DefaultLocation};
+pub use prefs::Prefs;
 
 use std::path::{Path, PathBuf};
 
@@ -35,6 +37,7 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     pub bookmarks: Bookmarks,
     pub actions: Vec<Action>,
+    pub prefs: Prefs,
 }
 
 /// Where config files live. Resolved via `XDG_CONFIG_HOME` → `~/.config`,
@@ -78,7 +81,8 @@ impl Config {
     pub fn load_from(dir: &Path) -> Self {
         let bookmarks = Bookmarks::load(dir);
         let actions = Action::load_all(dir);
-        Self { bookmarks, actions }
+        let prefs = Prefs::load(dir);
+        Self { bookmarks, actions, prefs }
     }
 
     /// Persist both files atomically (write-to-temp + fsync + rename).
@@ -92,6 +96,7 @@ impl Config {
         std::fs::create_dir_all(dir)?;
         self.bookmarks.save(dir)?;
         Action::save_all(dir, &self.actions)?;
+        self.prefs.save(dir)?;
         Ok(())
     }
 
