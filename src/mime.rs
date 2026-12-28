@@ -47,7 +47,7 @@ use std::path::Path;
 #[derive(Debug, Clone)]
 pub struct DefaultAction {
     /// Human-readable label for the action (e.g. "open in editor").
-    /// Reserved for future use in a right-click context menu.
+    /// Short name of the rule; documents the table entry (not shown in the UI).
     #[allow(dead_code)]
     pub label: &'static str,
     /// Shell command template. `{}` is substituted with the shell-quoted

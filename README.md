@@ -5,18 +5,15 @@
 [![license: GPL-2.0-only](https://img.shields.io/badge/license-GPL--2.0--only-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)
 [![language: Rust](https://img.shields.io/badge/language-Rust-orange.svg)](https://www.rust-lang.org/)
 [![toolkit: iced 0.13](https://img.shields.io/badge/toolkit-iced%200.13-blue.svg)](https://github.com/iced-rs/iced)
-[![tests: 169 passing](https://img.shields.io/badge/tests-169%20passing-brightgreen.svg)](#testing)
-<!-- TODO: CI badge, crates.io badge once published -->
+[![tests: 176 passing](https://img.shields.io/badge/tests-176%20passing-brightgreen.svg)](#testing)
 
 ![runar-ss](./runar-ss.png)
 
-runar is a keyboard-first, statically-linkable Linux file manager written from scratch in pure Rust. It borrows its visual language from the dual-pane, breadcrumb-driven design of Thunar and PCManFM, while adopting ROX-Filer's AppDir paradigm and instantaneous, daemon-free MIME action hooks. The result is a single self-contained binary with no system library dependencies and no requirement for a desktop environment to be running. It targets power users who want a fast, predictable, scriptable file manager that respects the filesystem as the source of truth. The sidebar intentionally drops the conventional pile of hardcoded XDG user directories (Music, Pictures, Videos, Public, Templates) in favor of filesystem mounts, a small fixed set of power-user locations, and user-defined bookmarks — giving you a clean slate rather than a vendor-curated set of folders.
+runar is a keyboard-first Linux file manager written from scratch in pure Rust. It borrows its visual language from the dual-pane, breadcrumb-driven design of Thunar and PCManFM, while adopting ROX-Filer's AppDir paradigm and instantaneous, daemon-free MIME action hooks. The result is a single self-contained binary that links only the C runtime, with no GTK, Qt or icon theme to install and no desktop environment required. It targets power users who want a fast, predictable, scriptable file manager that respects the filesystem as the source of truth. The sidebar intentionally drops the conventional pile of hardcoded XDG user directories (Music, Pictures, Videos, Public, Templates) in favor of filesystem mounts, a small fixed set of power-user locations, and user-defined bookmarks — giving you a clean slate rather than a vendor-curated set of folders.
 
 ---
 
-<!-- TODO: screenshots -->
-
-Screenshots are coming soon. From the top: a menubar (File / Edit / View / Go / Bookmarks / Help); a single-line "ticker" menu that appears under it while a menu is open; a tab bar; a breadcrumb pathbar that can be toggled into a text input field; then a three-section sidebar on the left (DEVICES, LOCATIONS, BOOKMARKS) and a file pane on the right — a detailed list with icon, name, size, modified, and type columns, or an icon view. A progress strip appears above the status bar while a long file operation runs. The look is intentionally minimal — inline SVG glyphs replace any system icon theme, so the same UI renders identically on a stock Arch install, a minimal Sway session, or a headless recovery image booted into a TTY with `xinit`. Until real screenshots land, the best way to see runar is to `cargo run` it.
+The screenshot above shows the layout. From the top: a menubar (File / Edit / View / Go / Bookmarks / Help); a single-line "ticker" menu that appears under it while a menu is open; a tab bar; a breadcrumb pathbar that can be toggled into a text input field; then a three-section sidebar on the left (DEVICES, LOCATIONS, BOOKMARKS) and a file pane on the right — a detailed list with icon, name, size, modified, and type columns, or an icon view. A progress strip appears above the status bar while a long file operation runs. The look is intentionally minimal — inline SVG glyphs replace any system icon theme, so the same UI renders identically on a stock Arch install, a minimal Sway session, or a headless recovery image booted into a TTY with `xinit`.
 
 ---
 
@@ -34,7 +31,7 @@ The ROX-Filer lineage shows up most clearly in AppDir support and in the `action
 
 runar is built around a small, deliberate feature set that prioritizes speed, predictability, and scriptability over visual flash.
 
-- **Pure-Rust, statically linkable binary** — a single `target/release/runar` executable with no shared library dependencies and no system icon theme requirement.
+- **Pure-Rust, self-contained binary** — a single `target/release/runar` executable that links only the C runtime, with no toolkit libraries and no system icon theme requirement.
 - **Keyboard-first navigation** — Vim-style `H`/`J`/`K`/`L` plus arrow keys, with `/` or Ctrl+L to toggle the pathbar into edit mode and Enter to activate the selection.
 - **Ticker menus** — no drop-downs: a menu's entries appear on one horizontal line under the menubar, the way Scitano does it, driven by mouse or entirely by keyboard (F10, arrows, Enter). File / Edit / View / Go / Bookmarks / Help, plus right-click menus for entries, for empty space, and for tabs. Every entry is wired: cut, copy, paste, paste into folder, rename, new folder / file / from template, move to trash, restore, delete, properties with a permissions editor, open with a command, select by pattern, undo and redo, sort and view options, zoom, a bookmarks editor, and preferences.
 - **Trash and undo** — the trash is a plain directory under runar's own config folder, with no desktop-spec machinery behind it. Restore puts an item back where it came from, and every copy, move, rename, creation, and trash can be undone with Ctrl+Z and redone with Ctrl+Shift+Z.
@@ -57,10 +54,10 @@ runar is built around a small, deliberate feature set that prioritizes speed, pr
 
 ## Why iced, not GTK4?
 
-The project manifest originally proposed `gtk4-rs`. We switched to **iced** for the static-binary ethos: pure-Rust toolchain, no system lib deps (`libgtk-4-dev`, `libglib2.0-dev`, hicolor icon theme, etc.). A release build produces a single self-contained binary that runs on a fresh minimal Linux install.
+The first design used `gtk4-rs`. runar switched to **iced** for a self-contained build: pure-Rust toolchain, no GTK development packages (`libgtk-4-dev`, `libglib2.0-dev`, hicolor icon theme, etc.). A release build produces one binary that runs on a fresh minimal Linux install.
 
 Trade-offs:
-- ✅ True static binary — no shared lib deps, no system icon theme required
+- ✅ One binary linking only libc/libm/libgcc_s — no toolkit libraries, no system icon theme required
 - ✅ Pure Rust — `cargo build` just works, no `pkg-config` gymnastics
 - ✅ Async-native Elm architecture — clean state/update/view separation
 - ❌ No native cross-process DND (XDS) — in-app DND works, cross-process does not
@@ -73,20 +70,15 @@ For runar's use case (power-user file manager, Linux-native, security-conscious)
 
 ## Installation
 
-runar builds with a stock Rust toolchain and no system dependencies beyond a working Linux installation with `/proc` mounted. You need Rust 1.70 or later on the stable channel; everything else is pulled in by Cargo as crate dependencies.
+runar builds with a stock Rust toolchain and no system dependencies beyond a working Linux installation with `/proc` mounted. You need Rust 1.85 or later on the stable channel (the floor set by tokio and iced); everything else is pulled in by Cargo as crate dependencies.
 
 ```sh
 cargo run                          # debug build, opens at CWD
 cargo run -- /some/path            # debug build, opens at /some/path
-cargo build --release              # optimized static binary at target/release/runar
+cargo build --release              # optimized binary at target/release/runar
 ```
 
-The release profile is already configured in `Cargo.toml` for a tight, stripped binary: `opt-level=3`, `lto=fat`, `codegen-units=1`, `strip=symbols`, and `panic=abort`. A release build typically takes one to three minutes on a modern laptop, since fat LTO and a single codegen unit trade compile time for a smaller, faster binary. The resulting `target/release/runar` is a single executable you can drop into `/usr/local/bin`, copy onto a USB stick, or ship inside a container image without any runtime library dependencies. For a fully static musl binary that has no dynamic linker requirement at all, add the musl target and rebuild:
-
-```sh
-rustup target add x86_64-unknown-linux-musl
-cargo build --release --target x86_64-unknown-linux-musl
-```
+The release profile is already configured in `Cargo.toml` for a tight, stripped binary: `opt-level=3`, `lto=fat`, `codegen-units=1`, `strip=symbols`, and `panic=abort`. A release build typically takes one to three minutes on a modern laptop, since fat LTO and a single codegen unit trade compile time for a smaller, faster binary. The resulting `target/release/runar` is a single executable you can install as `/usr/bin/runar` or copy onto a USB stick. It links only the C runtime (`libc`, `libm`, `libgcc_s`); the X11 or Wayland client libraries and the Vulkan or OpenGL driver are loaded at run time, so any system that can show a window can run it. A fully static (musl) build is not an option for the GUI: static binaries cannot load those display libraries.
 
 The musl variant is what you want for recovery images, initramfs payloads, and any environment where glibc may not be present or where you want the binary to run unchanged across distributions. Both the glibc and musl release binaries behave identically at runtime; only the libc ABI linkage differs.
 
@@ -282,7 +274,7 @@ src/
   ops.rs               File operations: copy / move / trash / restore / delete / create / rename,
                        with undo records, progress, and cancellation
   vfs/
-    mod.rs             async scan_directory (Phase 1 — non-blocking tokio directory reader)
+    mod.rs             async scan_directory (non-blocking tokio directory reader)
     appdir.rs          ROX AppDir detection (AppRun or same-name executable)
     watcher.rs         notify-based inotify watcher, bridged to tokio channel
   config/
@@ -380,19 +372,19 @@ The completed phases cover everything you need to browse, navigate, and launch f
 
 ### Code reuse
 
-No code was copied from any of the above projects. runar is a clean-room implementation. The Rust crates used (iced, tokio, notify, mime_guess, serde, toml, rayon, walkdir, open) are each credited in `Cargo.toml` and remain under their respective licenses.
+No code was copied from any of the above projects. runar is a clean-room implementation. The Rust crates it depends on directly (iced, tokio, notify, mime_guess, serde, toml, walkdir, log, env_logger) are listed in `Cargo.toml` and remain under their respective licenses.
 
 ### Author
 
-**Jeremy Anderson** <info@dcos.net> — https://git.dcos.net/dcosnet/runar
+**Jeremy Anderson** <info@dcos.net> — https://github.com/dcosnet/runar
 
 ---
 
 ## Contributing
 
-Patches welcome at  https://git.dcos.net/dcosnet/runar (see repository for issue tracker and merge request workflow).
+Patches welcome at https://github.com/dcosnet/runar (issues and pull requests).
 
-Building from source requires Rust 1.70+ (stable). No system dependencies beyond a working Linux installation with /proc mounted.
+Building from source requires Rust 1.85+ (stable). No system dependencies beyond a working Linux installation with /proc mounted.
 
 The contribution workflow is intentionally lightweight: fork the repository, branch off `main`, write code that passes `cargo test --bin runar` and `cargo clippy -- -D warnings`, and open a merge request with a clear description of the change and the motivation behind it. New features should ship with unit tests in the same `#[cfg(test)] mod tests` style as the existing code, and any new user-visible string should be plain ASCII (Unicode is fine where it makes sense, but avoid emoji in the UI itself). If you are adding a new keyboard binding, document it in the Key bindings table in this README and update the global keyboard handler in `src/ui/mod.rs` in the same commit. If you are touching the launch dispatcher or the `actions.toml` parser, add a test case to `launch::tests` or `config::actions::tests` that exercises the new behavior, since those code paths are the boundary between user-controlled input and `sh -c` and need the most rigorous coverage.
 

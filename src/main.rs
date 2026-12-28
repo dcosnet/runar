@@ -10,7 +10,7 @@
 //!   * Puppy Linux / DSL      — ROX-Filer as desktop backbone
 //!   * SliTaz                 — minimal-footprint philosophy
 //!
-//! iced-based UI shell wrapping the Phase 1 VFS engine. The window shows
+//! iced-based UI shell around the VFS engine (`src/vfs`). The window shows
 //! a pathbar, a stripped sidebar (Devices + default Locations + user
 //! Bookmarks), and a file grid. All directory I/O happens on background
 //! tokio tasks via iced subscriptions; the UI thread never blocks.
@@ -76,7 +76,7 @@ fn main() -> iced::Result {
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")));
 
-    // Resolve to a canonical absolute path so breadcrumbs render cleanly.
+    // Resolve to an absolute path without `..` or symlinks so breadcrumbs render cleanly.
     let initial_dir = std::fs::canonicalize(&initial_dir).unwrap_or(initial_dir);
 
     // The first arg to `application()` is the title — either a `&'static str`

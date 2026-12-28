@@ -83,6 +83,9 @@ pub enum Message {
     /// Created/Modified/Renamed events so the grid stays live without
     /// rescanning the whole directory.
     UpsertEntry(FileEntry),
+    /// A re-stat found the path gone (moved out of the folder, or deleted
+    /// between the event and the stat): drop its row if it is listed.
+    EntryGone(PathBuf),
     /// Periodic mount poll tick.
     PollMounts,
     /// Result of a background count of the trash directory.
@@ -358,7 +361,7 @@ pub struct App {
     current_dir: PathBuf,
 
     /// Monotonic counter bumped on every navigation, so the subscription
-    /// is recreated even when returning to a previously-visited dir.
+    /// is recreated even when returning to a dir visited before.
     scan_id: u64,
 
     /// Entries currently shown. Replaced wholesale on each scan.
@@ -389,7 +392,7 @@ pub struct App {
     forward_stack: Vec<PathBuf>,
 
     /// True while the current directory is the trash. Computed once per
-    /// navigation (the canonical-path compare isn't free).
+    /// navigation (the resolved-path compare isn't free).
     in_trash: bool,
 
     /// Item count of the trash, refreshed in the background (sidebar
@@ -567,8 +570,8 @@ impl App {
     /// this is defensive (the breadcrumb builder now produces absolute
     /// paths, but a relative path typed into the pathbar edit field would
     /// otherwise be interpreted against the process CWD, which is rarely
-    /// what the user means). We deliberately don't `canonicalize` because
-    /// that resolves symlinks, and the user may have intentionally
+    /// what the user means). Symlinks are deliberately left unresolved,
+    /// because the user may have intentionally
     /// navigated to a symlinked path.
     ///
     /// `record` controls history: true pushes the old dir onto the back
@@ -1085,6 +1088,13 @@ pub fn update(app: &mut App, msg: Message) -> Task<Message> {
             Task::none()
         }
 
+        Message::EntryGone(path) => {
+            if app.entries.iter().any(|e| e.path == path) {
+                remove_entry_by_path(app, &path);
+            }
+            Task::none()
+        }
+
         Message::PollMounts => {
             app.mounts = poll_mounts();
             // The same slow tick keeps the trash badge current.
@@ -1505,6 +1515,9 @@ pub fn update(app: &mut App, msg: Message) -> Task<Message> {
 
         Message::JobFinished { job, kind, result } => {
             let end = match &result {
+                Ok(outcome) if outcome.error.is_some() => {
+                    JobEnd::Failed(outcome.error.clone().unwrap_or_default())
+                }
                 Ok(outcome) if outcome.cancelled => JobEnd::Cancelled,
                 Ok(_) => JobEnd::Done,
                 Err(e) => JobEnd::Failed(e.clone()),
@@ -1874,7 +1887,7 @@ pub fn update(app: &mut App, msg: Message) -> Task<Message> {
             app.close_menus();
             Task::perform(
                 async {
-                    LaunchOutcome::from(crate::launch::open_url("https://dcos.net/runar").await)
+                    LaunchOutcome::from(crate::launch::open_url("https://github.com/dcosnet/runar#readme").await)
                 },
                 Message::LaunchDone,
             )
@@ -3214,13 +3227,19 @@ fn remove_entry_by_path(app: &mut App, path: &Path) {
 }
 
 /// Stat `path` on a background task and emit `UpsertEntry` with the
-/// fresh metadata. A stat failure (file vanished between the event and
-/// the stat) is silently dropped — the next event or an explicit reload
-/// reconciles the view.
+/// fresh metadata, or `EntryGone` when the path no longer exists (moved
+/// out of the folder, or deleted before the stat ran). Other stat errors
+/// are dropped; the next event or a reload reconciles the view.
 fn refresh_entry(path: PathBuf) -> Task<Message> {
     Task::perform(
-        async move { crate::vfs::build_file_entry(&path).await.ok() },
-        |entry| entry.map_or(Message::Noop, Message::UpsertEntry),
+        async move {
+            match crate::vfs::build_file_entry(&path).await {
+                Ok(entry) => Message::UpsertEntry(entry),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Message::EntryGone(path),
+                Err(_) => Message::Noop,
+            }
+        },
+        |msg| msg,
     )
 }
 
@@ -3985,6 +4004,18 @@ mod tests {
         assert_eq!(app.drag_hover_bookmark, Some(1));
         let _ = update(&mut app, Message::DragExitedBookmark(1));
         assert_eq!(app.drag_hover_bookmark, None);
+    }
+
+    #[test]
+    fn entry_gone_drops_a_listed_row_only() {
+        let (mut app, dir, _c) = test_app();
+        app.entries = vec![entry(&dir, "a.txt", false), entry(&dir, "b.txt", false)];
+        let _ = update(&mut app, Message::EntryGone(dir.join("a.txt")));
+        let names: Vec<_> = app.entries.iter().map(|e| e.name.clone()).collect();
+        assert_eq!(names, vec!["b.txt".to_string()]);
+        // Unknown paths are ignored.
+        let _ = update(&mut app, Message::EntryGone(dir.join("zzz")));
+        assert_eq!(app.entries.len(), 1);
     }
 
     #[test]

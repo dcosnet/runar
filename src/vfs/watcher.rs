@@ -1,9 +1,9 @@
 //! Real-time directory monitoring via `notify` (inotify on Linux).
 //!
 //! `notify`'s watcher calls back on its own internal thread, so we bridge
-//! those callbacks into a `tokio::sync::mpsc::UnboundedSender`. The GUI
-//! layer (Phase 2) will hold the receiving end on the async runtime and
-//! forward events to the directory model via `glib::MainContext::spawn`.
+//! those callbacks into a `tokio::sync::mpsc::UnboundedSender`. The iced
+//! UI holds the receiving end in a subscription and applies each event to
+//! the listing (`handle_watch_event` in `src/ui/mod.rs`).
 
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::{Path, PathBuf};
@@ -72,9 +72,8 @@ fn map_event(event: Event) -> Vec<WatchEvent> {
             .map(WatchEvent::Removed)
             .collect(),
         EventKind::Modify(notify::event::ModifyKind::Name(notify::event::RenameMode::Both)) => {
-            // Both halves of a rename arrive together with two paths:
-            // [from, to]. If the platform only gives us one half at a
-            // time, we fall back to treating it as remove+create below.
+            // Both halves of a rename, paths [from, to]. inotify sends
+            // this after the separate From and To halves (mapped below).
             if event.paths.len() == 2 {
                 vec![WatchEvent::Renamed {
                     from: event.paths[0].clone(),
@@ -84,11 +83,95 @@ fn map_event(event: Event) -> Vec<WatchEvent> {
                 event.paths.into_iter().map(WatchEvent::Modified).collect()
             }
         }
+        // A file moved in from another folder only produces the To half:
+        // to us it is new. For a rename inside the folder the Both event
+        // follows and renames the row; the upsert from this one replaces
+        // it by path, so nothing is listed twice.
+        EventKind::Modify(notify::event::ModifyKind::Name(notify::event::RenameMode::To)) => {
+            event.paths.into_iter().map(WatchEvent::Created).collect()
+        }
+        // The From half (also a file moved out of the folder) stays a
+        // Modified: the re-stat finds it gone and drops the row, while a
+        // rename inside the folder has already moved the row by then.
         EventKind::Modify(_) => event
             .paths
             .into_iter()
             .map(WatchEvent::Modified)
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{ModifyKind, RenameMode};
+
+    fn rename(mode: RenameMode, paths: &[&str]) -> Event {
+        let mut ev = Event::new(EventKind::Modify(ModifyKind::Name(mode)));
+        for p in paths {
+            ev = ev.add_path(PathBuf::from(p));
+        }
+        ev
+    }
+
+    #[test]
+    fn moved_in_half_is_a_creation() {
+        let out = map_event(rename(RenameMode::To, &["/d/new"]));
+        assert!(matches!(out.as_slice(), [WatchEvent::Created(p)] if p == Path::new("/d/new")));
+    }
+
+    #[test]
+    fn moved_out_half_is_restatted() {
+        let out = map_event(rename(RenameMode::From, &["/d/old"]));
+        assert!(matches!(out.as_slice(), [WatchEvent::Modified(p)] if p == Path::new("/d/old")));
+    }
+
+    /// Real inotify: a file moved in arrives as Created, one moved out as
+    /// a Modified of a path that no longer exists.
+    #[tokio::test]
+    async fn real_moves_in_and_out() {
+        let base = std::env::temp_dir().join(format!(
+            "runar-watch-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let watched = base.join("watched");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&watched).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("in.txt"), b"x").unwrap();
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let _w = watch_directory(&watched, tx).unwrap();
+
+        std::fs::rename(outside.join("in.txt"), watched.join("in.txt")).unwrap();
+        std::fs::rename(watched.join("in.txt"), outside.join("back.txt")).unwrap();
+
+        let mut events = Vec::new();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while events.len() < 2 {
+            match tokio::time::timeout_at(deadline, rx.recv()).await {
+                Ok(Some(ev)) => events.push(ev),
+                _ => break,
+            }
+        }
+        let target = watched.join("in.txt");
+        assert!(
+            matches!(&events[..], [WatchEvent::Created(a), WatchEvent::Modified(b)] if *a == target && *b == target),
+            "got {events:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn paired_rename_keeps_both_paths() {
+        let out = map_event(rename(RenameMode::Both, &["/d/a", "/d/b"]));
+        assert!(matches!(
+            out.as_slice(),
+            [WatchEvent::Renamed { from, to }] if from == Path::new("/d/a") && to == Path::new("/d/b")
+        ));
     }
 }

@@ -149,10 +149,9 @@ mod tests {
 
     /// Regression test for the breadcrumb bug: clicking a parent segment
     /// (e.g. "really" in /folder/really/deep) must produce an ABSOLUTE
-    /// path so `navigate()` can scan it. Previously the accumulator
-    /// started as `PathBuf::new()` and produced relative paths like
-    /// "folder/really", which then resolved against the process CWD
-    /// and failed to load.
+    /// path so `navigate()` can scan it. An accumulator starting as
+    /// `PathBuf::new()` produces relative paths like "folder/really",
+    /// which resolve against the process CWD and fail to load.
     #[test]
     fn build_breadcrumb_segments_produces_absolute_paths() {
         let dir = Path::new("/folder/really/deep");

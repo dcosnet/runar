@@ -33,7 +33,7 @@ pub async fn detect(dir_path: &Path) -> Option<AppDirInfo> {
         return None;
     }
 
-    // 1. Canonical ROX convention: AppRun
+    // 1. Standard ROX convention: AppRun
     let apprun = dir_path.join("AppRun");
     if is_executable_file(&apprun).await {
         return Some(AppDirInfo {

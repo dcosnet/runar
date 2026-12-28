@@ -2,8 +2,7 @@
 //!
 //! Baked into the binary as string constants — no system icon theme
 //! lookup, no file I/O at runtime, no `hicolor/Papirus/...` dependency.
-//! This keeps the "static binary, works on a fresh minimal install"
-//! promise from the project spec.
+//! A fresh minimal install needs no icon theme for runar to look right.
 //!
 //! Icons are 16×16 (matching the file-manager scale). iced renders them
 //! via the `svg` widget (`iced::widget::svg::Svg::from_data`).

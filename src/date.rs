@@ -34,7 +34,7 @@ pub fn format_date(t: Option<SystemTime>) -> String {
 /// "Local" = the same wall-clock an unchecked `TZ` gives us: Unix
 /// seconds converted against UTC. For file-manager display (and trash
 /// `DeletionDate` stamps) that's within the tolerance users expect;
-/// pulling in a tz database is out of scope for a static binary.
+/// pulling in a tz database is out of scope for a self-contained binary.
 pub fn format_datetime(t: Option<SystemTime>) -> String {
     let t = match t {
         Some(t) => t,

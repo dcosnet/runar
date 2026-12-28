@@ -1,4 +1,4 @@
-//! Launch dispatcher — Phase 3 of the project manifest.
+//! Launch dispatcher: what happens when an entry is opened.
 //!
 //! Decision tree (applied on double-click or Enter on an entry):
 //!

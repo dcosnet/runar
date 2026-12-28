@@ -90,6 +90,10 @@ pub struct OpOutcome {
     /// True when the operation stopped early because it was cancelled.
     /// `summary` and `record` then describe what was done up to that point.
     pub cancelled: bool,
+    /// Set when the operation stopped on an error after some items were
+    /// already done: `record` still covers those, so undo can take them
+    /// back, and the job is reported as failed with this message.
+    pub error: Option<String>,
 }
 
 impl OpOutcome {
@@ -99,12 +103,32 @@ impl OpOutcome {
             record,
             touched_cwd: true,
             cancelled: false,
+            error: None,
         }
     }
 
     fn with_cancelled(mut self, cancelled: bool) -> Self {
         self.cancelled = cancelled;
         self
+    }
+
+    /// Attach the error a batch stopped on (see [`OpOutcome::error`]).
+    fn with_error(mut self, error: Option<String>) -> Self {
+        if let Some(e) = &error {
+            self.summary.push_str(&format!("; stopped: {e}"));
+        }
+        self.error = error;
+        self
+    }
+}
+
+/// A batch that failed before doing anything is a plain error; one that
+/// failed part-way is an outcome carrying the error, so the items already
+/// done keep their undo record.
+fn fail_if_nothing_done(done: usize, failure: &Option<String>) -> Result<(), String> {
+    match failure {
+        Some(e) if done == 0 => Err(e.clone()),
+        _ => Ok(()),
     }
 }
 
@@ -241,7 +265,7 @@ fn trash_records_dir() -> PathBuf {
     runar_root().join(".trash-records")
 }
 
-/// True if `path` is the trash directory. Compares canonical paths so a
+/// True if `path` is the trash directory. Compares resolved paths so a
 /// symlinked home directory doesn't defeat the check.
 pub fn is_trash_dir(dir: &Path) -> bool {
     match (std::fs::canonicalize(dir), std::fs::canonicalize(trash_dir())) {
@@ -425,7 +449,14 @@ async fn copy_file(
         .create_new(true)
         .open(dst)
         .await?;
-    match pump(&mut input, &mut output, ctx.job).await {
+    // tokio hands writes to a blocking thread: `flush` waits for the last
+    // one and surfaces its error. Without it a failed final write went
+    // unnoticed, and a cross-device move then deleted the source.
+    let pumped = match pump(&mut input, &mut output, ctx.job).await {
+        Ok(true) => output.flush().await.map(|()| true),
+        other => other,
+    };
+    match pumped {
         Ok(true) => {}
         Ok(false) => {
             drop(output);
@@ -544,7 +575,15 @@ async fn discard(path: &Path) {
 /// Copy `src` to `dst`, then delete `src`: the cross-filesystem fallback
 /// for [`move_item`], and the behavior of `mv` across devices.
 async fn move_by_copy(src: &Path, dst: &Path, ctx: &Ctx<'_>) -> io::Result<Copied> {
-    match copy_item(src, dst, ctx).await? {
+    let copied = match copy_item(src, dst, ctx).await {
+        Ok(c) => c,
+        Err(e) => {
+            // The source is intact; leave no half-copied tree behind.
+            discard(dst).await;
+            return Err(e);
+        }
+    };
+    match copied {
         Copied::Complete => {
             // The move is committed from here on: the source goes even if
             // the cancel flag is raised during its deletion.
@@ -712,6 +751,7 @@ pub async fn copy_into(sources: Vec<PathBuf>, dest_dir: PathBuf, job: JobHandle)
     let mut pairs = Vec::new();
     let mut missing = 0usize;
     let mut cancelled = false;
+    let mut failure = None;
     for (src, _) in sources.iter().zip(&work) {
         if job.is_cancelled() {
             cancelled = true;
@@ -741,10 +781,17 @@ pub async fn copy_into(sources: Vec<PathBuf>, dest_dir: PathBuf, job: JobHandle)
                 cancelled = true;
                 break;
             }
-            Err(e) => return Err(format!("{}: {e}", src.display())),
+            Err(e) => {
+                // `dst` is a fresh name this copy created: drop what part
+                // of it was written.
+                discard(&dst).await;
+                failure = Some(format!("{}: {e}", src.display()));
+                break;
+            }
         }
     }
     let n = pairs.len();
+    fail_if_nothing_done(n, &failure)?;
     Ok(OpOutcome::new(
         summary_line(
             format!("copied {n} item(s) to {}", dest_dir.display()),
@@ -755,7 +802,8 @@ pub async fn copy_into(sources: Vec<PathBuf>, dest_dir: PathBuf, job: JobHandle)
         ),
         if n == 0 { None } else { Some(FileOp::Copied { pairs }) },
     )
-    .with_cancelled(cancelled))
+    .with_cancelled(cancelled)
+    .with_error(failure))
 }
 
 /// Move `sources` into `dest_dir` (cut & paste). Moving an item into the
@@ -772,6 +820,7 @@ pub async fn move_into(sources: Vec<PathBuf>, dest_dir: PathBuf, job: JobHandle)
     let mut skipped_same = 0usize;
     let mut missing = 0usize;
     let mut cancelled = false;
+    let mut failure = None;
     for (src, &(files, bytes)) in sources.iter().zip(&work) {
         if job.is_cancelled() {
             cancelled = true;
@@ -798,10 +847,14 @@ pub async fn move_into(sources: Vec<PathBuf>, dest_dir: PathBuf, job: JobHandle)
                 cancelled = true;
                 break;
             }
-            Err(e) => return Err(format!("{}: {e}", src.display())),
+            Err(e) => {
+                failure = Some(format!("{}: {e}", src.display()));
+                break;
+            }
         }
     }
     let n = pairs.len();
+    fail_if_nothing_done(n, &failure)?;
     let mut line = summary_line(
         format!("moved {n} item(s) to {}", dest_dir.display()),
         missing,
@@ -816,7 +869,8 @@ pub async fn move_into(sources: Vec<PathBuf>, dest_dir: PathBuf, job: JobHandle)
         line,
         if n == 0 { None } else { Some(FileOp::Moved { pairs }) },
     )
-    .with_cancelled(cancelled))
+    .with_cancelled(cancelled)
+    .with_error(failure))
 }
 
 /// Move `sources` to the trash, recording where each one came from.
@@ -832,6 +886,7 @@ pub async fn trash_paths(sources: Vec<PathBuf>, job: JobHandle) -> OpResult {
     let mut pairs = Vec::new();
     let mut missing = 0usize;
     let mut cancelled = false;
+    let mut failure = None;
     for (src, &(files, bytes)) in sources.iter().zip(&work) {
         // Moving a directory into itself fails at rename(2) anyway, but
         // "Invalid argument" would tell the user nothing.
@@ -856,17 +911,27 @@ pub async fn trash_paths(sources: Vec<PathBuf>, job: JobHandle) -> OpResult {
         let trash_path = unique_in_trash(&files_dir, &name);
         match move_item(src, &trash_path, files, bytes, &ctx).await {
             Ok(Copied::Complete) => {
-                write_record(&trash_path, src).map_err(ioerr)?;
+                // The item is in the trash either way: keep its undo
+                // record even when the restore record cannot be written.
+                let recorded = write_record(&trash_path, src);
                 pairs.push((trash_path, src.clone()));
+                if let Err(e) = recorded {
+                    failure = Some(format!("restore record for {}: {e}", src.display()));
+                    break;
+                }
             }
             Ok(_) => {
                 cancelled = true;
                 break;
             }
-            Err(e) => return Err(format!("{}: {e}", src.display())),
+            Err(e) => {
+                failure = Some(format!("{}: {e}", src.display()));
+                break;
+            }
         }
     }
     let n = pairs.len();
+    fail_if_nothing_done(n, &failure)?;
     Ok(OpOutcome::new(
         summary_line(
             format!("moved {n} item(s) to trash"),
@@ -877,7 +942,8 @@ pub async fn trash_paths(sources: Vec<PathBuf>, job: JobHandle) -> OpResult {
         ),
         if n == 0 { None } else { Some(FileOp::Trashed { pairs }) },
     )
-    .with_cancelled(cancelled))
+    .with_cancelled(cancelled)
+    .with_error(failure))
 }
 
 /// Restore items from the trash to their recorded original locations.
@@ -901,6 +967,7 @@ async fn restore_from_trash_to(
     let mut pairs = Vec::new();
     let mut no_record = 0usize;
     let mut cancelled = false;
+    let mut failure = None;
     for (tp, &(files, bytes)) in trash_paths.iter().zip(&work) {
         if fs::symlink_metadata(tp).await.is_err() {
             continue;
@@ -931,7 +998,10 @@ async fn restore_from_trash_to(
         };
         // A missing original folder is recreated rather than failing the
         // restore.
-        fs::create_dir_all(&parent).await.map_err(ioerr)?;
+        if let Err(e) = fs::create_dir_all(&parent).await {
+            failure = Some(format!("{}: {e}", parent.display()));
+            break;
+        }
         let dst = unique_sibling(&parent, &name);
         match move_item(tp, &dst, files, bytes, &ctx).await {
             Ok(Copied::Complete) => {
@@ -947,10 +1017,14 @@ async fn restore_from_trash_to(
                 cancelled = true;
                 break;
             }
-            Err(e) => return Err(format!("{}: {e}", tp.display())),
+            Err(e) => {
+                failure = Some(format!("{}: {e}", tp.display()));
+                break;
+            }
         }
     }
     let n = pairs.len();
+    fail_if_nothing_done(n, &failure)?;
     let mut line = summary_line(
         format!("restored {n} item(s) from trash"),
         0,
@@ -968,7 +1042,8 @@ async fn restore_from_trash_to(
         line,
         if n == 0 { None } else { Some(FileOp::Moved { pairs }) },
     )
-    .with_cancelled(cancelled))
+    .with_cancelled(cancelled)
+    .with_error(failure))
 }
 
 /// Permanently delete `sources`. Not invertible — no undo record.
@@ -1088,7 +1163,14 @@ pub async fn create_dir(dest_dir: PathBuf, name: String) -> OpResult {
 /// Create an empty file `dest_dir/name` (uniquified on collision).
 pub async fn create_file(dest_dir: PathBuf, name: String) -> OpResult {
     let path = unique_sibling(&dest_dir, &name);
-    fs::File::create(&path).await.map_err(ioerr)?;
+    // `create_new`: never truncate a file that appeared since the name was
+    // picked.
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+        .map_err(ioerr)?;
     Ok(OpOutcome::new(
         format!("created file {}", path.display()),
         Some(FileOp::Created { paths: vec![path] }),
@@ -1581,6 +1663,70 @@ mod tests {
         assert!(!dst.exists());
         assert_eq!(names_in(&src).len(), 4);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder holding one unreadable file: copying it fails part-way.
+    fn folder_with_unreadable_file(dir: &Path) -> Option<PathBuf> {
+        use std::os::unix::fs::PermissionsExt;
+        let bad = dir.join("bad");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join("fine.txt"), b"fine").unwrap();
+        let locked = bad.join("locked.txt");
+        std::fs::write(&locked, b"secret").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads mode-000 files; the failure can't be staged then.
+        if std::fs::File::open(&locked).is_ok() {
+            return None;
+        }
+        Some(bad)
+    }
+
+    #[tokio::test]
+    async fn copy_failing_part_way_keeps_undo_and_leaves_no_debris() {
+        let dir = tmpdir("partial");
+        std::fs::write(dir.join("a.txt"), b"a").unwrap();
+        let Some(bad) = folder_with_unreadable_file(&dir) else {
+            return;
+        };
+        let dest = dir.join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+
+        let out = copy_into(
+            vec![dir.join("a.txt"), bad.clone()],
+            dest.clone(),
+            JobHandle::default(),
+        )
+        .await
+        .expect("a batch that did some work is an outcome, not an error");
+        assert!(out.error.is_some(), "the failure must be reported");
+        assert!(out.summary.contains("stopped:"), "{}", out.summary);
+        match out.record {
+            Some(FileOp::Copied { pairs }) => assert_eq!(pairs.len(), 1),
+            other => panic!("expected the finished copy on record, got {other:?}"),
+        }
+        // The half-copied folder is gone; the finished file stays.
+        assert_eq!(names_in(&dest), vec!["a.txt".to_string()]);
+
+        // Nothing done at all: still a plain error.
+        let err = copy_into(vec![bad.clone()], dest.clone(), JobHandle::default()).await;
+        assert!(err.is_err());
+        assert_eq!(names_in(&dest), vec!["a.txt".to_string()]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn failed_cross_filesystem_move_leaves_no_partial_copy() {
+        let dir = tmpdir("fmove");
+        let Some(bad) = folder_with_unreadable_file(&dir) else {
+            return;
+        };
+        let dst = dir.join("moved");
+        let job = JobHandle::default();
+        assert!(move_by_copy(&bad, &dst, &ctx_of(&job)).await.is_err());
+        assert!(!dst.exists(), "partial copy must be removed");
+        assert_eq!(names_in(&bad).len(), 2, "source untouched");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

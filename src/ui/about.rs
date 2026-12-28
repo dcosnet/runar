@@ -22,7 +22,7 @@ pub fn view(_app: &super::App) -> Element<'static, Message> {
         text("A hybrid Thunar/PCManFM + ROX-Filer file manager.")
             .size(13)
             .color(Color::from_rgb(0.85, 0.85, 0.88)),
-        text("Built in Rust with iced. Pure-Rust, statically linkable.")
+        text("Built in Rust with iced. Pure Rust, no GTK or Qt.")
             .size(13)
             .color(Color::from_rgb(0.85, 0.85, 0.88)),
         Space::new(0, 16),
@@ -30,7 +30,7 @@ pub fn view(_app: &super::App) -> Element<'static, Message> {
         text("Jeremy Anderson <info@dcos.net>")
             .size(13)
             .color(Color::from_rgb(0.92, 0.92, 0.93)),
-        text("https://git.dcos.net/dcosnet/runar")
+        text("https://github.com/dcosnet/runar")
             .size(12)
             .color(Color::from_rgb(0.5, 0.7, 0.95)),
         Space::new(0, 16),

@@ -4,7 +4,7 @@ A focused guide to building, launching, and customizing **runar** — a pure-Rus
 
 ## 1. Prerequisites
 
-You need Rust 1.70 or later on the stable channel. If you do not already have it, install it from [https://rustup.rs](https://rustup.rs). runar targets Linux on any modern distribution — Ubuntu, Fedora, Arch, Alpine, and others all work — and requires a working X11 or Wayland session to display its window.
+You need Rust 1.85 or later on the stable channel. If you do not already have it, install it from [https://rustup.rs](https://rustup.rs). runar targets Linux on any modern distribution — Ubuntu, Fedora, Arch, Alpine, and others all work — and requires a working X11 or Wayland session to display its window.
 
 runar is pure Rust with no system library dependencies. On Debian and Ubuntu you do **not** need `libgtk-4-dev` or any other `-dev` packages; nothing pulls in a C toolchain beyond what cargo already uses. On Alpine, musl builds work out of the box with no extra setup, which makes runar a natural fit for that distribution.
 
@@ -13,7 +13,7 @@ runar is pure Rust with no system library dependencies. On Debian and Ubuntu you
 Clone the repository and launch a release build in three commands:
 
 ```sh
-git clone https://dcos.net/runar.git
+git clone https://github.com/dcosnet/runar.git
 cd runar
 cargo run --release
 ```
@@ -207,11 +207,11 @@ You can pin a folder to the sidebar by dragging it from the file grid into the B
 
 ## 9. Build a Release Binary
 
-For a daily-driver binary you can drop into `/usr/local/bin`:
+For a daily-driver binary:
 
 ```sh
 cargo build --release
-sudo cp target/release/runar /usr/local/bin/
+sudo install -Dm755 target/release/runar /usr/bin/runar
 ```
 
 The release profile uses `opt-level=3`, `lto=fat`, `codegen-units=1`, `strip=symbols`, and `panic=abort`, producing a roughly 5-8 MB stripped binary. It has zero shared library dependencies beyond glibc (or musl) and libgcc, so it will run on any distribution with a compatible ABI.

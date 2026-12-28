@@ -1,18 +1,17 @@
 [package]
 name = "runar"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
-description = "Hybrid Thunar/PCManFM + ROX-Filer file manager built with iced. Pure-Rust, static binary."
+description = "Hybrid Thunar/PCManFM + ROX-Filer file manager built with iced, in pure Rust."
 authors = ["Jeremy Anderson <jeremy@dcos.net>"]
 license = "GPL-2.0-only"
-repository = "https://dcos.net/runar"
-homepage = "https://dcos.net/runar"
+repository = "https://github.com/dcosnet/runar"
 readme = "README.md"
 keywords = ["file-manager", "iced", "gtk-alternative", "linux", "appdir"]
 categories = ["filesystem", "gui"]
 
 [dependencies]
-# UI Shell — pure Rust, no system lib deps, true static binary
+# UI shell — pure Rust, no GTK/Qt; display libraries are loaded at run time
 iced = { version = "0.13", features = ["tokio", "svg", "advanced"] }
 
 # Async runtime
